@@ -675,22 +675,6 @@
 }
 .account-button { white-space: nowrap; flex-shrink: 0; }
 
-/* Beta: badge next to the logo, and a feedback button on desktop and large tablets (phones and small tablets keep the clean bar). */
-.beta-badge { align-self: flex-start; margin: 2px 0 0 -2px; padding: 1px 5px; border-radius: 6px; font-size: .55rem; font-weight: 900; letter-spacing: .06em; line-height: 1.3; background: var(--accent); color: var(--accent-ink); }
-.feedback-button { display: none; }
-@media (min-width: 1024px), (min-width: 768px) and (hover: hover) and (pointer: fine) { .feedback-button { display: inline-flex; } }
-.feedback-form { display: grid; gap: 14px; }
-.feedback-form textarea { resize: vertical; min-height: 110px; font: inherit; }
-.feedback-kinds { display: flex; gap: 8px; border: 0; padding: 0; margin: 0; }
-.feedback-kinds label { flex: 1; text-align: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font-weight: 700; cursor: pointer; }
-.feedback-kinds label.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
-.feedback-kinds input { position: absolute; opacity: 0; pointer-events: none; }
-.feedback-kinds label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-.feedback-check { display: flex; gap: 8px; align-items: flex-start; font-size: .85rem; }
-.feedback-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.feedback-done { display: grid; justify-items: center; gap: 10px; padding: 12px 0; text-align: center; }
-.feedback-done svg { width: 44px; height: 44px; color: var(--accent); }
-
 /* Dark theme: past days less faded, and lighter, slightly tinted secondary text in the week bar, day panel and agenda table. */
 :root:not([data-theme=light]) :is(.week-strip, .day-panel, .agenda-table) { --muted: #cdd4ea; }
 :root:not([data-theme=light]) .week-strip-days button.past { opacity: .78; }

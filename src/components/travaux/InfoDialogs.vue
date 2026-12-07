@@ -19,7 +19,7 @@ import { selection } from '../../scripts/calendarStore';
     <li><strong>Tes contributions</strong> : travaux, propositions de modification, votes, signalements, corrections d’emploi du temps, avec leur historique.</li>
     <li><strong>Ton espace privé</strong> : cases « fait », notes et préférences d’affichage (thème, couleurs, options), qui te suivent d’un appareil à l’autre.</li>
     <li><strong>Tes appareils connectés</strong> : type d’appareil et de navigateur, date de dernière utilisation.</li>
-    <li><strong>Tes retours</strong> : le message du formulaire « un retour sur la bêta », ton mail s’il est renseigné, et, si tu les joins, la page, le groupe, la version, le navigateur et la taille d’écran.</li>
+    <li><strong>Tes retours</strong> : les messages envoyés avec l’ancien formulaire de retour de la bêta (retiré), ton mail s’il était renseigné, et, si tu les avais joints, la page, le groupe, la version, le navigateur et la taille d’écran.</li>
     <li><strong>Traces techniques</strong> : une empreinte (hachage) de l’adresse IP sert à limiter les abus, dans des compteurs qui expirent en quelques minutes ou heures. Vencat ne conserve pas l’adresse IP elle-même (l’hébergeur peut en garder une trace temporaire dans ses journaux techniques).</li>
   </ul>
   <p>Rien d’autre, en plus des informations publiques de l’emploi du temps. Pas de publicité, pas de revente, pas de pistage, pas de mesure d’audience.</p>
