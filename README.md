@@ -158,15 +158,37 @@ Sans Redis, les caches en mémoire restent disponibles, mais sont propres à cha
 
 **Sans compte**, rien de personnel n'est gardé côté serveur : le groupe, les préférences, les cases « Fait » et les notes restent sur l'appareil (`localStorage` et IndexedDB). À la connexion, ce qui existe sur l'appareil et pas sur le compte est ajouté au compte (jamais l'inverse en écrasant).
 
-**Avec un compte**, tout est dans Postgres (Neon), sans jamais écraser :
+**Avec un compte**, tout est dans la base du serveur (fichier SQLite sur le serveur Docker, Postgres sur Vercel), sans jamais écraser :
 - **Cases « Fait » et notes** : un document par case ou par note ; un décochage laisse une trace de 30 jours pour qu'un appareil hors ligne ne le rétablisse pas.
 - **Préférences** (thème, couleurs, palette, options d'affichage, accessibilité) : fusionnées clé par clé, la modification la plus récente d'une clé gagne (`/api/account/preferences`). Sur un nouvel appareil, elles arrivent seules, ainsi que le groupe du compte.
 - **Téléchargement des données** : `GET /api/account/export` (compte, contributions, votes, cases, notes, préférences).
 - **Planning reconstructible** (semaines de référence et historique des changements) : table séparée `vencat_planning`, à part des comptes et contributions.
 
-**Nettoyage quotidien** (cron `/api/monitor`) : sessions inactives depuis 60 jours, demandes de connexion expirées, problèmes (90 jours), signalements traités (90 jours), propositions closes et leurs votes (90 jours), journal d'audit, historique et retours (1 an). Les comptes inactifs reçoivent un mail à 11 mois puis sont supprimés à 12 mois (jamais les administrateurs ni les délégué(e)s).
+**Nettoyage quotidien** (à 05:00 sur le serveur Docker, cron `/api/monitor` sur Vercel) : sessions inactives depuis 60 jours, demandes de connexion expirées, problèmes (90 jours), signalements traités (90 jours), propositions closes et leurs votes (90 jours), journal d'audit, historique et retours (1 an). Les comptes inactifs reçoivent un mail à 11 mois puis sont supprimés à 12 mois (jamais les administrateurs ni les délégué(e)s).
 
 **Appareil** : stockage persistant demandé une fois, et si le quota dépasse 80 % les copies reconstructibles (travaux par groupe, vieilles semaines de planning) sont effacées en premier, jamais les cases ni les notes.
+
+## Hébergement sur un serveur (Docker)
+
+En production, vencat tourne dans **un seul conteneur** (`Dockerfile`) : l'API, l'application compilée et les tâches planifiées. Les données sont dans **un fichier SQLite** (`SQLITE_FILE`, `/data/vencat.db` dans l'image), sur un volume : aucun serveur de base de données ni Redis. Les mêmes tables que sur Postgres (`vencat_docs`, `vencat_planning`) y sont gardées, plus `vencat_kv` pour ce que Redis garde sur Vercel (caches, limites de requêtes, verrous). Le fichier est en mode WAL : les lectures ne sont jamais bloquées par une écriture.
+
+- **Image** : chaque push sur `main` publie `ghcr.io/mmi-place/vencat:latest` (ARM64) par le workflow `docker.yml`. Sur le serveur, la pile Dockge (`deploy/compose.yaml`) n'a qu'à récupérer la nouvelle image (bouton « Update » de Dockge).
+- **Port** : le conteneur écoute sur 3000, publié sur `127.0.0.1:5262` ; le serveur web de l'hôte (nginx) fait le HTTPS et transmet `X-Forwarded-For` / `X-Forwarded-Proto`. `TRUST_PROXY` liste les adresses de confiance (`loopback, uniquelocal` derrière Docker).
+- **Tâches planifiées** (heure de Paris, `SCHEDULER=off` pour les couper) :
+  - **changements d'emploi du temps** de tous les groupes (semaine en cours et suivante, relues depuis CELCAT) toutes les `MONITOR_INTERVAL_MINUTES` (**30 min**) de `MONITOR_FROM` (**7 h**) à `MONITOR_TO` (**20 h**), les jours `MONITOR_DAYS` (**1-6**, lundi à samedi ; `0` = dimanche) ;
+  - **recherche sur 1 mois** de tous les groupes puis changements à **02:00 et 14:00** ;
+  - **nettoyage** des données des Travaux et des clés expirées à **05:00** ;
+  - **copie du fichier SQLite** dans `BACKUP_DIR` à **03:30**, les `BACKUP_KEEP` (**14**) plus récentes gardées.
+- **Restauration** d'une sauvegarde (exports JSON de Postgres et de Redis), conteneur arrêté :
+
+  ```sh
+  docker compose run --rm -v /chemin/sauvegarde:/backup:ro vencat node dist-server/restore.mjs /backup
+  ```
+
+  Le script refuse d'écraser des tables non vides sans `--force`, garde chaque document à l'identique (même JSON, même `updated_at`) et ignore les clés Redis déjà expirées.
+- **Copie à chaud** du fichier : `sqlite3 data/vencat.db ".backup copie.db"` (ou les copies quotidiennes de `data/backups`).
+
+En local, `npm run build && npm run build:server` puis `SQLITE_FILE=.data/vencat.db npm start` lance la même chose sur http://localhost:3000.
 
 ## Vercel et Redis
 

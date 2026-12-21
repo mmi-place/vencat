@@ -1,0 +1,28 @@
+# Dockge stack of vencat (copy this file and .env.example next to it, as .env).
+# One container: API + app + scheduled work. The data is a SQLite file in ./data (no database server).
+services:
+  vencat:
+    image: ghcr.io/mmi-place/vencat:latest
+    container_name: vencat
+    restart: unless-stopped
+    ports:
+      # Reached only by the reverse proxy of the host (nginx, HTTPS).
+      - 127.0.0.1:5262:3000
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      SQLITE_FILE: /data/vencat.db
+      BACKUP_DIR: /data/backups
+      # The proxy reaches the container through the Docker network, not through loopback.
+      TRUST_PROXY: loopback, uniquelocal
+      NODE_OPTIONS: --max-old-space-size=384
+    volumes:
+      # The folder (not the file): SQLite also writes vencat.db-wal and vencat.db-shm next to it.
+      - ./data:/data
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+networks: {}
