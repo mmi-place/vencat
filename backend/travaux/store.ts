@@ -1,9 +1,11 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
+import { openSqlite, sqlitePath } from '../sqlite.js';
 
 // Document store of the Travaux section. One table, one row per document:
-// Postgres (Neon, Vercel Marketplace) when DATABASE_URL is set, otherwise memory with a local JSON file
-// (development only: a serverless instance cannot keep files).
+// SQLite when SQLITE_FILE is set (long-running server, Docker), Postgres (Neon, Vercel Marketplace) when DATABASE_URL is set,
+// otherwise memory with a local JSON file (development only: a serverless instance cannot keep files).
 export interface DocStore {
   get<T>(col: string, id: string): Promise<T | undefined>;
   put<T>(col: string, id: string, doc: T): Promise<void>;
@@ -90,6 +92,43 @@ class NeonStore implements DocStore {
   }
 }
 
+/** SQLite file (long-running server): same table and same behaviour as Postgres, `data` kept as JSON text. */
+export class SqliteStore implements DocStore {
+  private db: DatabaseSync;
+  constructor(file: string, private table = 'vencat_docs') {
+    this.db = openSqlite(file);
+    this.db.exec(`CREATE TABLE IF NOT EXISTS ${table} (col TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), PRIMARY KEY (col, id)) WITHOUT ROWID`);
+  }
+  private docs<T>(query: string, ...params: (string | number)[]) {
+    return (this.db.prepare(query).all(...params) as { data: string }[]).map(row => JSON.parse(row.data) as T);
+  }
+  /** Text of a top-level field, as Postgres `data->>'field'` gives it (true/false spelled out, numbers as text). */
+  private text(field: string) {
+    if (!FIELD.test(field)) throw new Error('Invalid field');
+    return `(CASE json_type(data, '$.${field}') WHEN 'true' THEN 'true' WHEN 'false' THEN 'false' ELSE CAST(json_extract(data, '$.${field}') AS TEXT) END)`;
+  }
+  async get<T>(col: string, id: string) {
+    const row = this.db.prepare(`SELECT data FROM ${this.table} WHERE col = ? AND id = ?`).get(col, id) as { data: string } | undefined;
+    return row ? JSON.parse(row.data) as T : undefined;
+  }
+  async put<T>(col: string, id: string, doc: T) {
+    this.db.prepare(`INSERT INTO ${this.table} (col, id, data) VALUES (?, ?, ?) ON CONFLICT (col, id) DO UPDATE SET data = excluded.data, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`).run(col, id, JSON.stringify(doc));
+  }
+  async delete(col: string, id: string) { this.db.prepare(`DELETE FROM ${this.table} WHERE col = ? AND id = ?`).run(col, id); }
+  // SQLite LIKE ignores case: the prefix is compared exactly instead.
+  async list<T>(col: string, prefix = '') {
+    return prefix ? this.docs<T>(`SELECT data FROM ${this.table} WHERE col = ? AND substr(id, 1, ?) = ?`, col, prefix.length, prefix) : this.docs<T>(`SELECT data FROM ${this.table} WHERE col = ?`, col);
+  }
+  async find<T>(col: string, field: string, value: string) { return this.docs<T>(`SELECT data FROM ${this.table} WHERE col = ? AND ${this.text(field)} = ?`, col, value); }
+  async getMany<T>(col: string, ids: string[]) {
+    if (!ids.length) return [];
+    return this.docs<T>(`SELECT data FROM ${this.table} WHERE col = ? AND id IN (SELECT value FROM json_each(?))`, col, JSON.stringify(ids));
+  }
+  async purge(col: string, field: string, before: string) {
+    return Number(this.db.prepare(`DELETE FROM ${this.table} WHERE col = ? AND ${this.text(field)} < ?`).run(col, before).changes);
+  }
+}
+
 /** Short per-instance cache of the list of accounts (read by almost every request for names), cleared at every write on accounts. */
 class CachedStore implements DocStore {
   private users: { at: number; docs: unknown[] } | undefined;
@@ -110,6 +149,8 @@ class CachedStore implements DocStore {
 let instance: DocStore | undefined, planning: DocStore | undefined;
 export function store(): DocStore {
   if (instance) return instance;
+  const sqlite = sqlitePath();
+  if (sqlite) return instance = new CachedStore(new SqliteStore(sqlite));
   const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
   if (url) return instance = new CachedStore(new NeonStore(url));
   // Automated tests never touch the local data file.
@@ -121,9 +162,11 @@ export function store(): DocStore {
  *  apart from the accounts and contributions: purges, exports and backups of people never touch it. */
 export function planningStore(): DocStore {
   if (planning) return planning;
+  const sqlite = sqlitePath();
+  if (sqlite) return planning = new SqliteStore(sqlite, 'vencat_planning');
   const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
   return planning = url ? new NeonStore(url, 'vencat_planning') : store();
 }
 /** Tests use a fresh in-memory store. */
 export function useMemoryStore() { instance = new CachedStore(new FileStore()); planning = undefined; return instance; }
-export const persistentStore = () => !!(process.env.DATABASE_URL || process.env.POSTGRES_URL);
+export const persistentStore = () => !!(sqlitePath() || process.env.DATABASE_URL || process.env.POSTGRES_URL);
