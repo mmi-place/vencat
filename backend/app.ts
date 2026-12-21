@@ -28,7 +28,8 @@ const CELCAT_BASE_URL =
 const CELCAT_EDT_URL =
   process.env.CELCAT_EDT_URL || "https://edt.iut-velizy.uvsq.fr";
 
-app.set('trust proxy', 'loopback');
+// Behind a reverse proxy in front of Docker, the proxy is not on loopback: TRUST_PROXY lists the trusted addresses.
+app.set('trust proxy', process.env.TRUST_PROXY || 'loopback');
 // Account routes are same-origin only (cookies); the public timetable API stays open to other sites.
 app.use(/^\/api\/(?!auth|account|travaux|admin)/, cors());
 app.use(express.json({ limit: '16kb' }));

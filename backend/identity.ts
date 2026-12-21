@@ -38,7 +38,8 @@ export function verifyToken(token: unknown, now = Date.now()): TokenPayload | un
   } catch { return undefined; }
 }
 
-const address = (req: Request) => createHash('sha256').update(String(req.headers['x-vercel-forwarded-for'] ?? req.ip ?? 'unknown')).digest('hex');
+// The Vercel header is only trusted on Vercel: elsewhere any client could set it to dodge the limits.
+const address = (req: Request) => createHash('sha256').update(String((process.env.VERCEL ? req.headers['x-vercel-forwarded-for'] : undefined) ?? req.ip ?? 'unknown')).digest('hex');
 const window = () => Math.floor(Date.now() / 600_000);
 async function count(key: string) {
   const value = await redis<number>('INCR', key);
