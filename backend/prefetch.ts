@@ -25,6 +25,7 @@ export function parisClock(date = new Date()) {
 export async function prefetchMonth(groupId: string) {
   const started = Date.now();
   const dataset = await searchDataset(groupId, 'month', campusDate(new Date()), undefined, true);
+  if (dataset.backup) throw new Error('CELCAT ne répond pas');
   return { groupId, courses: dataset.courses.length, ms: Date.now() - started };
 }
 export interface PrefetchResult { done: number; failed: string[]; next?: number; ms: number }

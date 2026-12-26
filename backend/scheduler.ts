@@ -1,4 +1,5 @@
 import { detectAll } from './changes.js';
+import { archiveDue } from './backup.js';
 import { PREFETCH_HOURS, parisClock, prefetchAll, prefetchGroups } from './prefetch.js';
 import { housekeeping } from './travaux/housekeeping.js';
 import { purgeExpired } from './localKv.js';
@@ -8,6 +9,7 @@ import { backupSqlite, openSqlite, sqlitePath } from './sqlite.js';
 // - 02:00 and 14:00: one-month search of every group, then change detection (as on Vercel);
 // - every MONITOR_INTERVAL_MINUTES (30) from MONITOR_FROM (7) to MONITOR_TO (20) h, on MONITOR_DAYS (Monday to Saturday):
 //   change detection of every group (current and next week, read fresh from CELCAT);
+// - after each of these passes: the year copy of the groups that have none from the last 20 hours (served when CELCAT is down);
 // - 05:00: cleaning of the Travaux data and of the expired keys; 03:30: copy of the SQLite file.
 export interface ScheduleConfig { interval: number; from: number; to: number; days: number[]; backupDir?: string; backupKeep: number }
 
@@ -49,7 +51,10 @@ export function startScheduler(log: (message: string) => void = console.log, con
     try {
       if (task === 'prefetch') await prefetchAll(0, Infinity, log);
       const result = await detectAll(prefetchGroups(), Infinity);
-      log(`[changements] ${result.groups} groupes, ${result.changes} changement(s) en ${Math.round(result.ms / 1000)} s${result.failed.length ? `, échecs : ${result.failed.join(', ')}` : ''}`);
+      log(`[changements] ${result.groups} groupes, ${result.changes} changement(s) en ${Math.round(result.ms / 1000)} s${result.failed.length === result.groups ? ', CELCAT ne répond pas : les copies sont servies' : result.failed.length ? `, échecs : ${result.failed.join(', ')}` : ''}`);
+      if (result.failed.length === result.groups) return;
+      const copies = await archiveDue(prefetchGroups());
+      if (copies.due) log(`[copies] année de ${copies.done} groupe(s) sur ${copies.due} à renouveler, en ${Math.round(copies.ms / 1000)} s${copies.stopped ? ', arrêt : CELCAT ne répond plus' : ''}`);
     } catch (error) { log(`[changements] ${error instanceof Error ? error.message : error}`); }
     finally { celcatBusy = false; }
   };
