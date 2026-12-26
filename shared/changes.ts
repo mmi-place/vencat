@@ -1,7 +1,11 @@
 import { normalizedText } from './calendar.js';
 import type { CourseDTO } from './courses.js';
 
-export interface Snapshot { version: 1; groupId: string; start: string; end: string; source: 'post' | 'ical'; fetchedAt: string; courses: CourseDTO[] }
+export interface Snapshot { version: 1; groupId: string; start: string; end: string; source: 'post' | 'ical'; fetchedAt: string; courses: CourseDTO[];
+  /** CELCAT did not answer: this is our own copy, read from CELCAT at `fetchedAt`. */
+  backup?: true }
+/** Code of the API error when CELCAT is down and no copy covers the request. */
+export const CELCAT_DOWN = 'celcat-down';
 export interface CourseChange { id: string; detectedAt: string; kind: 'added' | 'removed' | 'changed'; before?: CourseDTO; after?: CourseDTO; fields: string[] }
 const list = (items: string[] = []) => items.map(normalizedText).sort().join('|');
 const fieldsChanged = (a: CourseDTO, b: CourseDTO) => [

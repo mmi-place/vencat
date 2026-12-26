@@ -13,6 +13,7 @@ Vencat est une application de consultation des emplois du temps CELCAT de l’IU
 - Thèmes sombre, clair ou selon l’appareil. Sur ordinateur, les boutons **Apparence** (thème, détail des cartes, couleurs des cours) et **Fond** sont séparés des réglages. Six palettes de couleurs (dont une adaptée au daltonisme, Okabe-Ito, et deux monochromes bleu et rose) et un choix par pastilles pour chaque type ou matière. Dans Fond, l’import d’une image personnelle est le premier choix. Les cours terminés sont grisés ; le cours en cours est plus clair. Le numéro dans le cercle de l’en-tête est rouge lorsque la date affichée est aujourd’hui.
 - Samedi et dimanche masqués par défaut, même avec des cours (souvent des créneaux provisoires). Une option les affiche lorsqu’ils contiennent des cours. Un week-end masqué ou vide ouvre le lundi suivant.
 - Grille Jour et Semaine limitée aux heures du premier et du dernier cours de l’année scolaire du groupe, élargie si un cours affiché en sort.
+- **Panne de CELCAT** : le serveur garde une copie de l’année de chaque groupe et l’affiche à la place, avec un bandeau qui nomme la panne et la date de la copie. Une semaine sans copie est annoncée comme telle, jamais affichée vide.
 - Consultation des semaines enregistrées hors connexion et installation comme application web sur mobile. L’interface se met à jour lors du rechargement et au retour dans l’application.
 - Changements détectés **côté serveur**, les mêmes pour tout le monde : à chaque lecture de CELCAT d’une semaine, le serveur la compare avec la précédente et ajoute les différences à l’historique du groupe (30 jours). L’appareil ne compare plus rien : il affiche cet historique et en garde une copie hors ligne. Présenté comme un centre de notifications groupé par jour : glisser une notification sur le côté (ou Suppr) la supprime, avec possibilité d’annuler ; « Voir le cours » ouvre le jour concerné. Indicateurs non lus dans le menu mobile et cloche rouge sur ordinateur. Sur les cartes, une pastille Nouveau, Déplacé ou Modifié devient de plus en plus visible à 7, 5, 3 puis 1 jour du cours. Il n’y a pas de notifications push sur l’appareil.
 
@@ -110,6 +111,15 @@ La consultation fonctionne avec les services universitaires configurés par déf
 | `tests` | Tests automatisés du frontend partagé et du backend |
 
 Les groupes connus sont récupérés via l’API POST de CELCAT, avec un repli iCalendar en cas d’échec. Les enseignants et salles multiples sont conservés, les doublons exacts sont supprimés et les dates sans fuseau sont interprétées en `Europe/Paris`. L’API utilise des dates ISO en UTC.
+
+### Quand CELCAT ne répond pas
+
+`backend/backup.ts` prend le relais, dans cet ordre : notre copie, puis le flux iCalendar de l’autre serveur (semaines jamais lues), puis une erreur `503` avec le code `celcat-down`.
+
+- **Copies** (table `vencat_planning`) : les semaines de référence de la détection des changements (`baselines`) et une copie de l’année scolaire par groupe (`archives`). Pour chaque semaine, la plus récente l’emporte.
+- **Renouvellement** : après chaque passage planifié, les années de plus de 20 heures sont relues. Le passage s’arrête dès que CELCAT ne répond plus. Une année qui perd d’un coup plus de la moitié de ses cours ne remplace la copie qu’à la deuxième lecture.
+- **Réponse** : le planning porte `backup: true` et la date de lecture dans `fetchedAt` ; elle n’est jamais mise en cache et ne produit aucun changement dans l’historique. Si l’appareil a une lecture plus récente, il la garde.
+- **Pause** : après un échec, CELCAT n’est plus sollicité pendant 45 s pour les semaines déjà copiées.
 
 Les textes mal encodés comme `dâ€™un` sont réparés en `d’un` à l’import et lors de la lecture des copies enregistrées. La réparation conserve les caractères Unicode déjà corrects. Les identifiants des cours et leurs horaires ne sont pas modifiés.
 

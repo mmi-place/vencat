@@ -112,6 +112,11 @@ h3 { font-size: 1.05rem; font-weight: 800; }
 .sync-status { color: var(--muted); font-size: .75rem; line-height: 1.4; padding: 5px 12px; background: #020511e8; flex-shrink: 0; }
 .notice { padding: 10px 12px; background: #2e1c17; color: #ffdec9; margin: 0; line-height: 1.4; overflow-wrap: anywhere; font-size: .85rem; flex-shrink: 0; }
 .notice button { margin-left: 8px; }
+/* CELCAT is down: calm information, not an error of the app. */
+.outage { display: flex; gap: 10px; align-items: flex-start; flex-shrink: 0; margin: 0 12px 8px; padding: 10px 14px; border-radius: 14px; font-size: .85rem; line-height: 1.45; background: color-mix(in srgb, #d68a1c 16%, var(--surface)); border: 1px solid color-mix(in srgb, #d68a1c 40%, transparent); }
+.outage p { margin: 0; overflow-wrap: anywhere; }
+.outage svg { width: 20px; height: 20px; flex-shrink: 0; margin-top: 1px; }
+@media (min-width: 1024px) { .outage { margin: 0 0 10px; } }
 .empty-day { color: var(--muted); padding: 24px 12px; line-height: 1.5; }
 .onboarding { max-width: 650px; margin: 30px auto 60px; }
 .intro { margin-top: 14px; color: var(--muted); line-height: 1.6; }

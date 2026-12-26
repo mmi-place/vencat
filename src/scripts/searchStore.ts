@@ -1,6 +1,7 @@
 import { ref } from 'vue';
 import { budgetedFetch } from './deviceToken';
 import { hydrateCourse, repairCourseText, type CourseDTO } from '../../shared/courses';
+import { CELCAT_DOWN } from '../../shared/changes';
 import { matchesCourse, type SearchFilters } from '../../shared/search';
 
 // The school year of a group is downloaded once and then filtered on the device:
@@ -22,6 +23,7 @@ export async function loadSearchDataset(id: string, anchor: string, range?: { st
     const params = new URLSearchParams({ q: '', date: anchor });
     if (range) { params.set('start', range.start); params.set('end', range.end); }
     const response = await budgetedFetch(`/api/search/${encodeURIComponent(id)}?${params}`, { signal: AbortSignal.timeout(120_000), cache: 'no-cache' });
+    if (response.status === 503 && (await response.json().then((body: { code?: string }) => body?.code, () => undefined)) === CELCAT_DOWN) throw new Error('CELCAT, le site de l’IUT, est en panne et notre copie ne couvre pas toute cette période. Réessayez plus tard ou choisissez des dates plus proches.');
     if (!response.ok) throw new Error(response.status === 429 ? 'Trop de recherches. Réessayez dans quelques minutes.' : 'La recherche est indisponible. Les cours enregistrés restent accessibles.');
     const data = await response.json() as { groupId: string; start: string; end: string; courses: CourseDTO[] };
     if (data.groupId !== id || !Array.isArray(data.courses) || typeof data.start !== 'string' || typeof data.end !== 'string' || range && (data.start !== range.start || data.end !== range.end)) throw new Error('La réponse de recherche est incomplète.');

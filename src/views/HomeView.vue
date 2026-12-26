@@ -6,6 +6,7 @@ import CourseFocus from '../components/layout/CourseFocus.vue';
 import Settings, { type SettingsPage } from '../components/layout/Settings.vue';
 import AuthorCredits from '../components/AuthorCredits.vue';
 import GroupPicker from '../components/GroupPicker.vue';
+import OutageBanner from '../components/OutageBanner.vue';
 import ListCalendar from '../components/ListCalendar.vue';
 import CalendarSkeleton from '../components/CalendarSkeleton.vue';
 import ChangesDialog from '../components/ChangesDialog.vue';
@@ -26,7 +27,7 @@ import WorkDots from '../components/travaux/WorkDots.vue';
 import TravauxPanel from '../components/travaux/TravauxPanel.vue';
 import TravauxRoot from '../components/travaux/TravauxRoot.vue';
 import { highlightCourse, section, toggleSection, ui as travauxUi, form as travauxForm, openedWork, requireAccount, travauxDay, wide as travauxWide, planningOnly, config as travauxConfig } from '../scripts/travaux';
-import { selection, date, view, week, preferences, selectedIds, loading, error, storageError, hasData, missingGroups, lastFetched, online, fallback, loadCalendar, weekCourses, clock, focused, history, unseenChanges, resolveTodayDate, snapshots, showLinkedView } from '../scripts/calendarStore';
+import { selection, date, view, week, preferences, selectedIds, loading, error, storageError, hasData, missingGroups, lastFetched, online, outage, fallback, loadCalendar, weekCourses, clock, focused, history, unseenChanges, resolveTodayDate, snapshots, showLinkedView } from '../scripts/calendarStore';
 import { readPreference, writePreference, saveHistory } from '../scripts/storage';
 import { groupById, groupByPath, type GroupOption } from '../../shared/selection';
 import { campusDate, campusTime, frenchDate, addDay, validDay, isWeekend, todayPlanningDate, mondayOf } from '../../shared/calendar';
@@ -252,8 +253,9 @@ onBeforeUnmount(() => { viewport.removeEventListener('change', resized); window.
 
     <div v-if="planningSearch" class="planning-search" role="region" aria-label="Résultats de recherche sur le planning"><MagnifyingGlassIcon aria-hidden="true" /><p><strong>{{ planningSearch.label }}</strong><span>{{ periodMatches }} ici · {{ planningSearch.count }} au total</span></p><button class="icon-button quiet" :disabled="!previousResult" :aria-label="'Résultat précédent' + (previousResult ? ', ' + frenchDate(previousResult) : '')" @click="moveToResult(-1)"><ArrowLeftIcon aria-hidden="true" /></button><button class="icon-button quiet" :disabled="!nextResult" :aria-label="'Résultat suivant' + (nextResult ? ', ' + frenchDate(nextResult) : '')" @click="moveToResult(1)"><ArrowRightIcon aria-hidden="true" /></button><button class="text-action" @click="toggleSearch">Modifier</button><button class="icon-button quiet" aria-label="Quitter la recherche sur le planning" @click="closePlanningSearch"><XMarkIcon aria-hidden="true" /></button><p class="sr-only" role="status">{{ searchNotice }}</p></div>
     <div v-if="!online || fallback" class="sync-status" role="status" aria-live="polite"><span v-if="!online">Hors ligne{{ lastFetched ? ' · copie du ' + new Date(lastFetched).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' }) : ' · aucune copie disponible' }}</span><span v-else-if="fallback">Planning de secours</span></div>
+    <OutageBanner />
     <p v-if="error" role="alert" class="notice">{{ error }} <button :disabled="loading || !online" @click="refreshAll">Réessayer</button></p><p v-if="storageError" role="alert" class="notice">{{ storageError }}</p>
-    <p v-if="missingGroups.length && !loading" class="notice">Cette semaine n’est pas enregistrée pour {{ groupLabel }}. {{ online ? 'Actualisez pour la charger.' : 'Reconnectez-vous pour la charger.' }}</p>
+    <p v-if="missingGroups.length && !loading && !outage" class="notice">Cette semaine n’est pas enregistrée pour {{ groupLabel }}. {{ online ? 'Actualisez pour la charger.' : 'Reconnectez-vous pour la charger.' }}</p>
     <CalendarSkeleton v-if="loading && !hasData" :daily="daily" :list="view === 'list'" />
     <div v-if="hasData || weekCourses.length" class="timeline-stage" :aria-busy="loading" @touchstart.passive="startSwipe" @touchend.passive="finishSwipe" @click.capture="interceptClick"><ListCalendar v-if="view === 'list'" :daily="daily" /><CalendarGrid v-else ref="calendar" /></div>
     </template><TravauxPanel v-else />
