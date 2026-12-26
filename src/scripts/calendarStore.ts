@@ -2,7 +2,7 @@ import { computed, ref, watch } from 'vue';
 import { budgetedFetch } from './deviceToken';
 import { hydrateCourse, repairCourseText, type CourseDTO } from '../../shared/courses';
 import { addDay, campusDate, mondayOf, normalizedText, validDay, isWeekend, todayPlanningDate, hourBounds, mergeHours, type HourRange } from '../../shared/calendar';
-import type { Snapshot, CourseChange } from '../../shared/changes';
+import { CELCAT_DOWN, type Snapshot, type CourseChange } from '../../shared/changes';
 import { changeBadge, type ChangeBadge } from '../../shared/changePresentation';
 import { groupById, type GroupOption } from '../../shared/selection';
 import { readPreference, writePreference, savedSnapshot, savedHistory, saveSnapshot } from './storage';
@@ -59,6 +59,9 @@ export const missingGroups = computed(() => selectedIds.value.filter(id => !snap
 export const displayedSnapshots = computed(() => selectedIds.value.map(id => snapshots.value[`${id}:${week.value}`]).filter((item): item is Snapshot => !!item));
 export const lastFetched = computed(() => displayedSnapshots.value.map(item => item.fetchedAt).sort()[0]);
 export const fallback = computed(() => displayedSnapshots.value.some(item => item.source === 'ical'));
+/** Last answer of the server: CELCAT itself is down (Vencat works, and shows our copy when there is one). */
+const celcatDown = ref(false);
+export const outage = computed(() => online.value && (celcatDown.value || displayedSnapshots.value.some(item => item.backup)));
 export const focused = ref<CourseDTO>();
 export const savedCourses = computed(() => {
   const map = new Map<string, CourseDTO>();
@@ -104,17 +107,23 @@ export const courseChanges = computed(() => {
 });
 export const courseBadges = computed(() => new Map([...courseChanges.value].map(([key, change]) => [key, changeBadge(change)!] as [string, ChangeBadge])));
 
+class CelcatDown extends Error { constructor() { super('CELCAT est en panne.'); } }
 const inFlight = new Map<string, Promise<Snapshot>>();
 export async function fetchSnapshot(id: string, start: string): Promise<Snapshot> {
   const key = `${id}:${start}`;
   if (inFlight.has(key)) return inFlight.get(key)!;
   const promise = (async () => {
     const response = await fetch(`/api/edt/${encodeURIComponent(id)}?` + new URLSearchParams({ start, end: addDay(start, 6), format: 'snapshot' }), { signal: AbortSignal.timeout(30_000), cache: 'no-cache' });
-    if (!response.ok) throw new Error('Le calendrier de l’établissement est indisponible. Réessayez dans quelques instants.');
+    if (!response.ok) {
+      const code = await response.json().then((body: { code?: string }) => body?.code, () => undefined);
+      if (code === CELCAT_DOWN) { celcatDown.value = true; throw new CelcatDown(); }
+      throw new Error('Vencat ne répond pas correctement. Réessayez dans quelques instants.');
+    }
     const result = await response.json() as Snapshot;
     if (result.version !== 1 || result.groupId !== id || result.start !== start || result.end !== addDay(start, 6) || !Array.isArray(result.courses) || !['post', 'ical'].includes(result.source) || !Number.isFinite(Date.parse(result.fetchedAt))) throw new Error('La réponse du calendrier est incomplète. La copie précédente est conservée.');
     result.courses.forEach(course => { if (course.source !== result.source) throw new Error('La provenance des cours est incohérente.'); hydrateCourse(course); });
     result.courses = result.courses.map(repairCourseText);
+    celcatDown.value = !!result.backup;
     return result;
   })();
   inFlight.set(key, promise); try { return await promise; } finally { inFlight.delete(key); }
@@ -126,7 +135,9 @@ async function readSaved(id: string, start: string) {
 }
 // Changes are detected on the server (the same for everyone): the device only keeps the week for offline use.
 async function updateSnapshot(id: string, start: string) {
-  const next = await fetchSnapshot(id, start);
+  const next = await fetchSnapshot(id, start), current = snapshots.value[`${id}:${start}`];
+  // During an outage the device may hold a more recent read than the server's copy: the latest one stays.
+  if (next.backup && current && current.fetchedAt >= next.fetchedAt) return current;
   snapshots.value[`${id}:${start}`] = next;
   try { await saveSnapshot(next, []); } catch { storageError.value = 'La copie hors ligne n’a pas pu être enregistrée. Libérez de l’espace puis actualisez.'; }
   return next;
@@ -193,7 +204,8 @@ export async function loadCalendar(force = false) {
   if (current !== generation) return;
   online.value = navigator.onLine;
   const failed = results.find(item => item.status === 'rejected');
-  if (failed?.status === 'rejected') error.value = navigator.onLine ? (failed.reason instanceof Error && failed.reason.name !== 'TimeoutError' ? failed.reason.message : 'Le calendrier met trop de temps à répondre. Réessayez.') : 'Connexion interrompue. Les copies enregistrées restent disponibles.';
+  // An outage of CELCAT has its own message (see OutageBanner): it is not an error of Vencat.
+  if (failed?.status === 'rejected' && !(failed.reason instanceof CelcatDown)) error.value = navigator.onLine ? (failed.reason instanceof Error && failed.reason.name !== 'TimeoutError' ? failed.reason.message : 'Le calendrier met trop de temps à répondre. Réessayez.') : 'Connexion interrompue. Les copies enregistrées restent disponibles.';
   loading.value = false;
   // Prefetch never blocks the visible week. Respect data saver / slow connections.
   const network = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;

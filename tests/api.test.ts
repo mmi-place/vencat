@@ -163,8 +163,10 @@ test('upstream failures return uncached JSON', async () => {
   };
   try {
     const response = await fetch(`${base}/edt/G1-CC2LTGMX6000?start=2026-03-02`);
-    assert.equal(response.status, 502);
+    assert.equal(response.status, 503);
     assert.equal(response.headers.get('cache-control'), 'no-store');
-    assert.ok((await response.json() as { error: string }).error);
+    const body = await response.json() as { error: string; code: string };
+    assert.equal(body.code, 'celcat-down', 'the app can tell an outage of CELCAT from one of its own');
+    assert.match(body.error, /CELCAT.*en panne/);
   } finally { globalThis.fetch = originalFetch; }
 });

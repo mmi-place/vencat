@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { rateLimited } from './identity.js';
+import { saveArchive } from './backup.js';
 import { createHash } from 'node:crypto';
 import { configured, redis } from './storage.js';
 import { courseKey, campusDate, validDay, mondayOf, addDay, hourBounds } from '../shared/calendar.js';
@@ -7,7 +8,7 @@ import { groupById } from '../shared/selection.js';
 import { hydrateCourse, repairCourseText, type CourseDTO } from '../shared/courses.js';
 import { searchWindow, searchScopes, searchChunks, coursesInWindow, matchesCourse, searchFacets, searchFields, rangeTTL, type SearchScope, type SearchFilters, type SearchFacets } from '../shared/search.js';
 
-export interface SearchDataset { version: 1; groupId: string; start: string; end: string; fetchedAt: string; courses: CourseDTO[]; index?: { version: string; facets: SearchFacets } }
+export interface SearchDataset { version: 1; groupId: string; start: string; end: string; fetchedAt: string; courses: CourseDTO[]; backup?: true; index?: { version: string; facets: SearchFacets } }
 const contentVersion = (courses: CourseDTO[]) => createHash('sha256').update(JSON.stringify(courses)).digest('hex');
 function indexDataset(dataset: SearchDataset) {
   dataset.courses = dataset.courses.map(repairCourseText);
@@ -50,7 +51,7 @@ export async function searchDatasetRange(id: string, start: string, end: string,
   if (!force) { const saved = await stored(id, start, end, ttl); if (saved) return saved; }
   if (pending.has(key)) return pending.get(key)!;
   const work = (async () => {
-    let dataset: SearchDataset;
+    let dataset: SearchDataset, live = false;
     if (seed && seed.groupId === id && seed.start <= start && seed.end >= end && Date.now() - Date.parse(seed.fetchedAt) < ttl * 1000) {
       dataset = { ...seed, index: undefined, start, end, courses: coursesInWindow(seed.courses, start, end) };
     } else {
@@ -58,8 +59,12 @@ export async function searchDatasetRange(id: string, start: string, end: string,
       const chunks = searchChunks(start, end), snapshots = [];
       for (let i = 0; i < chunks.length; i += 3) snapshots.push(...await Promise.all(chunks.slice(i, i + 3).map(async chunk => (await getCalendar(id, chunk.start, chunk.end)).snapshot)));
       dataset = { version: 1, groupId: id, start, end, fetchedAt: snapshots.map(item => item.fetchedAt).sort()[0]!, courses: [...new Map(snapshots.flatMap(item => item.courses).map(course => [courseKey(course), course])).values()].sort((a, b) => a.start.localeCompare(b.start)) };
+      if (snapshots.some(item => item.backup)) dataset.backup = true; else live = true;
     }
     indexDataset(dataset);
+    // Built from our copies during an outage: used once, never kept as if it came from CELCAT.
+    if (dataset.backup) return dataset;
+    if (live) { try { await saveArchive({ groupId: id, start, end, fetchedAt: dataset.fetchedAt, courses: dataset.courses }); } catch (error) { console.error('[copies]', error instanceof Error ? error.message : error); } }
     const expires = Date.parse(dataset.fetchedAt) + ttl * 1000;
     if (memory.size >= 64) memory.delete(memory.keys().next().value!);
     memory.set(key, { dataset, expires });
